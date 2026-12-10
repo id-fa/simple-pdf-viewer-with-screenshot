@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pdf-viewer-v57';
+const CACHE_NAME = 'pdf-viewer-v58';
 const SHARE_CACHE = 'share-stash-v1';
 const PRECACHE_URLS = [
   './',

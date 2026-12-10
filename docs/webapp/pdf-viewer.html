@@ -91,6 +91,11 @@ label.check[hidden] { display: none; } /* display 指定があると hidden 属�
 .spread-container { display: flex; align-items: flex-start; gap: var(--spread-gap); margin-left: auto; margin-right: auto; }
 .page-container { position: relative; background: #111; box-shadow: 0 4px 20px rgba(0,0,0,0.5); margin-left: auto; margin-right: auto; }
 .page-container canvas { display: block; }
+/* Spread の Gapless: ページ間の隙間 (--spread-gap) を 0 にし、影は 2 ページまとめて外枠に付ける。
+   ページごとの box-shadow を残すと、後ろのページの影が隣のページの端に重なって境界に暗い線が出る */
+:root.spread-gapless { --spread-gap: 0px; }
+.spread-gapless .spread-container { box-shadow: 0 4px 20px rgba(0,0,0,0.5); }
+.spread-gapless .spread-container .page-container { box-shadow: none; }
 .page-label { position: absolute; bottom: calc(-1 * var(--page-label-overhang)); left: 50%; transform: translateX(-50%); font-size: 12px; color: #888; white-space: nowrap; }
 /* 見開きの総合ラベル (2-3 / 100)。margin-top + height = --spread-label-block に揃えること */
 .spread-label { text-align: center; font-size: 12px; color: #888; margin-top: 16px; height: 16px; line-height: 16px; }
@@ -384,7 +389,7 @@ body.seek-visible .toast, body.seek-visible .busy { bottom: 60px; }
       <option value="R2L">Right (R2L)</option>
       <option value="L2R">Left (L2R)</option>
     </select>
-    <label class="check" id="gaplessLabel" style="display:none" title="ページ境界の余白・影・番号ラベルを除去して連結表示 / Remove gaps, shadows, and labels between pages (Webtoon-style continuous flow)">
+    <label class="check" id="gaplessLabel" style="display:none" title="ページ境界を消して連結表示 (Spread: 見開き中央の隙間と影 / Scroll: 余白・影・番号ラベル) / Remove the boundary between pages (Spread: center gap and shadow / Scroll: gaps, shadows, and labels)">
       <input type="checkbox" id="gaplessCheck">
       Gapless
     </label>
@@ -787,12 +792,17 @@ const gaplessLabel = document.getElementById('gaplessLabel');
   const savedViewMode = localStorage.getItem('viewerViewMode');
   if (savedViewMode && ['single', 'spread', 'scroll'].includes(savedViewMode)) viewMode.value = savedViewMode;
   hqPdfCheck.checked = localStorage.getItem('viewerHQ') === '1';
-  gaplessCheck.checked = localStorage.getItem('viewerScrollGapless') === '1';
 }
+// Gapless は Spread / Scroll で別々に記憶する (チェックボックスは 1 つで、モードに応じて値を入れ替える)
+const GAPLESS_KEYS = { spread: 'viewerSpreadGapless', scroll: 'viewerScrollGapless' };
 function updateScrollControls() {
-  const scroll = viewMode.value === 'scroll';
-  bindDir.style.display = scroll ? 'none' : '';
-  gaplessLabel.style.display = scroll ? '' : 'none';
+  const mode = viewMode.value;
+  const key = GAPLESS_KEYS[mode];
+  bindDir.style.display = mode === 'scroll' ? 'none' : '';
+  gaplessLabel.style.display = key ? '' : 'none';
+  if (key) gaplessCheck.checked = localStorage.getItem(key) === '1';
+  // --spread-gap を 0 にする (fitChrome() も同じ custom property を読むので Fit の計算も追従する)
+  document.documentElement.classList.toggle('spread-gapless', mode === 'spread' && gaplessCheck.checked);
 }
 updateScrollControls();
 const panCheck = document.getElementById('panCheck');
@@ -2711,8 +2721,16 @@ viewMode.addEventListener('change', () => {
 });
 bindDir.addEventListener('change', () => { if (pdfDoc) renderView(currentPage); });
 gaplessCheck.addEventListener('change', () => {
-  if (gaplessCheck.checked) localStorage.setItem('viewerScrollGapless', '1');
-  else localStorage.removeItem('viewerScrollGapless');
+  const key = GAPLESS_KEYS[viewMode.value];
+  if (!key) return;
+  if (gaplessCheck.checked) localStorage.setItem(key, '1');
+  else localStorage.removeItem(key);
+  if (isSpread()) {
+    // 隙間の分だけ Fit のページ幅が変わるので描き直す
+    updateScrollControls();
+    if (pdfDoc) renderView(currentPage);
+    return;
+  }
   const sc = viewer.querySelector('.scroll-container');
   if (sc) sc.classList.toggle('gapless', gaplessCheck.checked);
 });

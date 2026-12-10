@@ -228,6 +228,13 @@ EPUB はファイル名順が読み順と一致しないことが多いため、
 - **R2L (右綴じ)**: `[大きいページ番号 | 小さいページ番号]` — 日本の漫画レイアウト
 - **L2R (左綴じ)**: `[小さいページ番号 | 大きいページ番号]` — 洋書レイアウト
 
+### Gapless (Spread、両ビューア共通)
+- Scroll と同じ `Gapless` チェックボックスを Spread でも出す。ON で見開き 2 ページの間の隙間 (`--spread-gap` = 2px) と影を消し、境界の線が見えないようにする
+- **チェックボックスは 1 つ、設定は別々** (`GAPLESS_KEYS` = `{ spread: 'viewerSpreadGapless', scroll: 'viewerScrollGapless' }`)。Scroll の Gapless は番号ラベルまで消す別物なので連動させない。`updateScrollControls()` がモード切替のたびにそのモードの保存値をチェックに反映する
+- 実装は **`:root.spread-gapless { --spread-gap: 0px; }`** (`<html>` へのクラス付け外し、Spread かつ ON のときだけ)。`fitChrome()` も同じ custom property を読むので Fit の横幅計算は JS を触らずに追従する。隙間の分だけ Fit のページ幅が変わるので、トグル時は `renderView(currentPage)` で描き直す
+- **影は `.spread-container` に付け替える** (`.page-container` の `box-shadow` は `none`)。ページごとの影を残すと、後から描かれるページの影が隣のページの端に重なり、隙間 0 でも境界に暗い線が出る
+- ページ下の番号ラベル・総合ラベルはそのまま (高さが変わらないので `fitChrome()` の縦の前提も不変)。見開き結合回転 (`90° 2P` 等) はもともと 1 枚に繋げているので影響なし
+
 ### R2L時のナビゲーション反転
 - `<` / `>` ボタン: R2L時は動作が反転 (`<` = 次ページ、`>` = 前ページ)
 - ボタンの disabled 状態もR2Lに対応 (最終ページで `<` 無効、最初のページで `>` 無効)
@@ -541,10 +548,10 @@ EPUB はファイル名順が読み順と一致しないことが多いため、
 - サムネイルクリック・ページ番号入力でのジャンプに対応
 - `<` / `>` ボタンは disabled
 - **Save 2P**: 通常モードでは横に結合するが、Scrollモードでは縦に連結して保存 (p1が上、p2が下、幅が異なる場合は中央揃え)
-- **Gapless チェックボックス**: Scroll モード時のみヘッダーに表示 (R2L/L2R セレクトは Scroll では無意味なので非表示にし、同じ位置に出す)
+- **Gapless チェックボックス**: Scroll / Spread モード時にヘッダーに表示 (Scroll では無意味な R2L/L2R セレクトを非表示にする。Spread での動作は「共通: 見開き表示ロジック」の「Gapless (Spread)」参照)
   - ON で `.scroll-container` に `gapless` クラスを付与し、ページ間の `gap (16px) / padding (16px) / box-shadow / page-label` をすべて 0/none/非表示 にしてピクセル境界なしの連結表示 (Webtoon 風)
   - トグル時は再レンダリング不要 (CSS クラス付け外しのみ)
-  - `updateScrollControls()` が viewMode の change で `bindDir` ↔ `gaplessLabel` の表示を切替
+  - `updateScrollControls()` が viewMode の change で `bindDir` / `gaplessLabel` の表示を切替え、チェックボックスの値をそのモードの保存値 (`GAPLESS_KEYS`) に入れ替える
 - **新ドキュメント読み込み時の状態リセット** (重要): `renderView` の Scroll 分岐は `.scroll-container` の存在で再構築要否を判定する最適化が入っているため、`loadPDF` / `loadImageEntries` で `pdfDoc` だけ差し替えると DOM/observer に前ファイルの状態が残り、古いプレースホルダに新 pdfDoc のページが 1 枚挿入されるバグが出る (10MB以上のPDFで再現しやすい)。各 load 関数のドキュメントロード成功直後に明示的に `scrollObserver.disconnect()` + `scrollRendered.clear()` + `viewer.innerHTML = ''` でリセットする (エラー時は手前で例外が飛ぶので前の表示は維持される)
 
 ### 色調補正フィルター (Filter、両ビューア共通)
@@ -575,6 +582,7 @@ EPUB はファイル名順が読み順と一致しないことが多いため、
 - `viewerViewMode` — Single / Spread / Scroll の選択状態 (起動時に復元、変更時に保存)
 - `viewerHQ` — HQ チェックボックスの状態 (`'1'` で ON、未設定で OFF)
 - `viewerScrollGapless` — Scroll モードの Gapless チェックボックス状態 (`'1'` で ON、未設定で OFF)
+- `viewerSpreadGapless` — Spread モードの Gapless チェックボックス状態 (同上。Scroll とは別に記憶する)
 - `viewerSeekBar` — シークバーの有効/無効 (`'0'` で OFF、未設定で ON)
 - `vipsEnabled` — wasm-vips 有効化フラグ (HQ engine トグル)
 - `viewerEpubReaderWide` — EPUB 本文リーダの幅 (`'1'` で広い、未設定/`'0'` で標準)
@@ -696,7 +704,7 @@ EPUB はファイル名順が読み順と一致しないことが多いため、
 ## PWA / Service Worker
 
 ### `sw.js`
-- **`CACHE_NAME`**: バージョン文字列 (現在 `pdf-viewer-v57`)。**アセット更新時は必ず番号をインクリメント**してユーザーに新キャッシュを配信する
+- **`CACHE_NAME`**: バージョン文字列 (現在 `pdf-viewer-v58`)。**アセット更新時は必ず番号をインクリメント**してユーザーに新キャッシュを配信する
 - **`SHARE_CACHE`**: `share-stash-v1` — Web Share Target で受信したファイルを一時保存する専用キャッシュ (activate 時も削除対象外)
 - **`PRECACHE_URLS`**: インストール時に一括取得するリソース (HTML 2種、vendor/ 配下全ファイル、manifest、icons)。`fetch(url, { cache: 'reload' })` でブラウザキャッシュをバイパス
 - **`activate`**: `CACHE_NAME` と `SHARE_CACHE` 以外の旧キャッシュを削除し `self.clients.claim()`
