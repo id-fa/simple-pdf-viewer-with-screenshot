@@ -13,7 +13,7 @@
 - `library.htaccess.example` — Basic 認証のサンプル (Apache / nginx)
 - `tools/generate_coverimages.php` — ライブラリの表紙画像 (サイドカー) を一括生成する CLI 専用スクリプト (詳細は「表紙生成ツール」)
 - `tools/generate_coverimages.py` — 同じものの Python 版 (Windows ではこちらの方が導入が楽。詳細は「Python 版」)
-- `windows/` — **Windows アプリ版ライブラリサーバー** (.NET 8。`library.php` 互換 API + 表紙自動生成 + トレイ常駐 + WebView2 ウィンドウ。詳細は「windows/」セクションと `windows/README.md`)
+- `windows/` — **Windows アプリ版ライブラリサーバー** (.NET 10。`library.php` 互換 API + 表紙自動生成 + トレイ常駐 + WebView2 ウィンドウ。詳細は「windows/」セクションと `windows/README.md`)
 - `vendor/` — ベンダー化された外部ライブラリ (CDN不要)
   - `pdfjs/pdf.min.mjs` `pdf.worker.min.mjs` — PDF.js v4.9.155
   - `pdfjs/cmaps/*.bcmap` — CJK (日中韓) 用の CMap データ (169 ファイル、~1.5MB)。フォント未埋め込み CJK PDF の文字解決に使用。on-demand ロード (PRECACHE 非対象 / 初回ネット使用時に `sw.js` の fetch ハンドラが自動キャッシュ)
@@ -747,7 +747,7 @@ EPUB はファイル名順が読み順と一致しないことが多いため、
 - maskable 版は safe zone (円形クロップ) を考慮して内側に配置
 
 ## windows/ (Windows アプリ版ライブラリサーバー)
-`library.php` を PHP 不要の Windows アプリに置き換えたもの。.NET 8 (C#)。詳細な使い方は `windows/README.md`。
+`library.php` を PHP 不要の Windows アプリに置き換えたもの。.NET 10 (C#)。詳細な使い方は `windows/README.md`。
 
 ### 構成
 - `windows/src/LibraryServer.Core` — 設定 (`LibraryConfig` = `library.config.json`、キーは PHP 版と同名)、索引 (`LibraryIndexBuilder` = `lib_walk` 相当)、`BasicAuth`、表紙生成 (`CoverGenerator` / `EpubAnalyzer` / `ArchiveSource` / `PdfRenderer` / `ImageOps`)。UI / HTTP 非依存
@@ -766,7 +766,9 @@ EPUB はファイル名順が読み順と一致しないことが多いため、
 - **`WebApplicationOptions.ApplicationName` は Server アセンブリ名に固定**。既定 (エントリアセンブリ名) だと Hosting がその名前の HostingStartup アセンブリを探して `crit` ログを出す
 - **`[assembly: SupportedOSPlatform("windows")]` を全プロジェクトに置く** (PDFtoImage の CA1416 を黙らせる。Core だけに置くと参照側で警告が数百出る)
 - **テストの `ApiFixture` は `Covers.Auto = false`**。既定 true のままだと起動時の自動生成がテスト用フォルダに表紙を書いて「表紙無しは 404」のテストが壊れる
-- 配布は `dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true` (`Directory.Build.props` が Release で圧縮 + `libSkiaSharp.pdb` (89MB) 等を除外。App 約 90MB / Host 約 60MB)。`.github/workflows/windows-build.yml` がタグ `win-v*` で Release に zip を付ける
+- 配布は `dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true` (`Directory.Build.props` が Release で圧縮 + `libSkiaSharp.pdb` (89MB) 等を除外。App 約 77MB / Host 約 65MB)。`.github/workflows/windows-build.yml` がタグ `win-v*` で Release に zip を付ける
+- **ターゲットは `net10.0` (LTS、2028-11 まで)**。.NET 8 が 2026-11-10 でサポート終了したため移行した。自己完結型で配布するのでランタイムの修正は exe を出し直さないと届かない。`Microsoft.Extensions.*` / `Microsoft.AspNetCore.TestHost` のパッケージ版はランタイムのメジャーに合わせる (10.0.x)
+- **`MainForm` 等 Form / Control の公開プロパティには `[DesignerSerializationVisibility(Hidden)]` を付ける**。.NET 9 以降の WinForms は付いていないと WFO1000 でビルドエラーにする
 - 表紙の決め方・命名・スキップ条件は `tools/generate_coverimages.{php,py}` と揃える (3 実装目)。`CoverGeneratorTests` が規則を固定している
 
 ## docs/webapp/

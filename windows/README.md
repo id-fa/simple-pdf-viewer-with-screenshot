@@ -119,7 +119,7 @@ sc start LibraryServer
 
 ## ビルド / Building
 
-.NET 8 SDK が必要です (`winget install Microsoft.DotNet.SDK.8`)。
+.NET 10 SDK が必要です (`winget install Microsoft.DotNet.SDK.10`)。
 
 ```bat
 cd windows

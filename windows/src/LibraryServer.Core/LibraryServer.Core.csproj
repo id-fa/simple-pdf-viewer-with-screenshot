@@ -6,7 +6,7 @@
 
   <ItemGroup>
     <PackageReference Include="BCrypt.Net-Next" Version="4.2.0" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.2" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
     <PackageReference Include="PDFtoImage" Version="5.4.0" />
     <PackageReference Include="SharpCompress" Version="0.50.7" />
   </ItemGroup>

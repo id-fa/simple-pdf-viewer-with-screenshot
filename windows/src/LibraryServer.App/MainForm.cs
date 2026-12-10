@@ -15,6 +15,9 @@ internal sealed class MainForm : Form
     private readonly Label _status = new();
     private bool _ready;
     private string? _pendingUrl;
+    // .NET 9 以降の WinForms は、Form の公開プロパティにシリアル化方法の指定が無いと WFO1000 (エラー) にする。
+    // デザイナーは使っていないので Hidden で十分
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool AllowClose { get; set; }
 
     public MainForm(Icon icon)
