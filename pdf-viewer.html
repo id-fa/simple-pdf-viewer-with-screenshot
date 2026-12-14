@@ -217,6 +217,20 @@ body.seek-visible .toast, body.seek-visible .busy { bottom: 60px; }
 .docinfo-key { flex: 0 0 150px; color: #888; }
 .docinfo-val { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-word; user-select: text; }
 .docinfo-val.empty { color: #555; }
+/* QR コード読み取り (Q キー)。結果モーダルの枠は annotation-modal を流用 */
+.qr-select { position: fixed; inset: 0; z-index: 450; display: none; cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; background: rgba(0,0,0,0.18); }
+.qr-select.open { display: block; }
+.qr-select-hint { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: 94vw; background: rgba(22,33,62,0.95); border: 1px solid #4a9eff; padding: 7px 14px; border-radius: 18px; font-size: 12px; text-align: center; pointer-events: none; }
+.qr-select-rect { position: absolute; display: none; border: 1.5px dashed #4a9eff; background: rgba(74,158,255,0.14); pointer-events: none; }
+.qr-item { padding: 10px 12px; margin-bottom: 8px; background: #252538; border-radius: 6px; }
+.qr-item-kind { font-size: 11px; color: #888; margin-bottom: 4px; }
+.qr-item-text { font-size: 13px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; user-select: text; -webkit-user-select: text; }
+.qr-item-host { margin-top: 4px; font-size: 11px; color: #e6a817; word-break: break-all; }
+.qr-item-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.qr-item-actions button { background: #0f3460; border: 1px solid #1a5276; color: #e0e0e0; padding: 5px 12px; border-radius: 5px; font-size: 12px; cursor: pointer; }
+.qr-item-actions button:hover { background: #1a5276; }
+.qr-item-actions button.primary { background: #1f6feb; border-color: #388bfd; }
+.qr-item-actions button.primary:hover { background: #388bfd; }
 
 /* Text layer */
 .text-layer { position: absolute; left: 0; top: 0; overflow: hidden; line-height: 1; text-size-adjust: none; -webkit-text-size-adjust: none; z-index: 1; }
@@ -572,6 +586,21 @@ body.seek-visible .toast, body.seek-visible .busy { bottom: 60px; }
 <!-- 表紙プレビュー (事前に用意された画像がある項目のみ。マウスオーバー / ロングタップで表示) -->
 <div class="lib-preview" id="libPreview" hidden><img id="libPreviewImg" alt=""><span class="cap" id="libPreviewCap"></span></div>
 
+<!-- QR コード読み取り (Q キー): 範囲選択用のオーバーレイと結果モーダル -->
+<div class="qr-select" id="qrSelect">
+  <div class="qr-select-hint">QR コード: ドラッグで範囲を指定 / クリックで表示範囲全体 / Esc で中止</div>
+  <div class="qr-select-rect" id="qrSelectRect"></div>
+</div>
+<div class="annotation-modal-overlay" id="qrOverlay">
+  <div class="annotation-modal">
+    <div class="annotation-modal-header">
+      <h2>QR Code</h2>
+      <button class="annotation-modal-close" id="qrClose">&times;</button>
+    </div>
+    <div class="annotation-modal-body" id="qrBody"></div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 <div class="busy" id="busy" aria-live="polite"><span class="busy-spin"></span><span class="busy-text"></span></div>
 
@@ -598,6 +627,7 @@ body.seek-visible .toast, body.seek-visible .busy { bottom: 60px; }
         <div class="help-row"><span class="help-key">L</span><span class="help-desc">Jump to Last Read page</span></div>
         <div class="help-row"><span class="help-key">M</span><span class="help-desc">Jump to Max Read page</span></div>
         <div class="help-row"><span class="help-key">I</span><span class="help-desc">Show PDF document properties (metadata)</span></div>
+        <div class="help-row"><span class="help-key">Q</span><span class="help-desc">Read a QR code: drag to select the area (click = whole view)</span></div>
         <div class="help-row"><span class="help-key">Escape</span><span class="help-desc">Show UI / Close modals (2x within 2s: close file)</span></div>
         <div class="help-row"><span class="help-key">?</span><span class="help-desc">Show this help</span></div>
       </div>
@@ -2601,6 +2631,14 @@ pageInput.addEventListener('change', () => {
 // Keyboard navigation
 const helpOverlay = document.getElementById('helpOverlay');
 document.addEventListener('keydown', e => {
+  // QR コードの範囲選択中は Escape / Q で中止するだけ (ページ送り等を動かさない)
+  if (isQrSelecting()) {
+    if (e.key === 'Escape' || e.key === 'q' || e.key === 'Q') { e.preventDefault(); cancelQrSelect(); }
+    return;
+  }
+  if (e.key === 'Escape' && qrOverlay.classList.contains('open')) {
+    e.preventDefault(); closeQrResult(); return;
+  }
   // Help modal close
   if (e.key === 'Escape' && helpOverlay.classList.contains('open')) {
     e.preventDefault(); helpOverlay.classList.remove('open'); return;
@@ -2624,6 +2662,12 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     if (docInfoOverlay.classList.contains('open')) closeDocInfo();
     else showDocInfo();
+    return;
+  }
+  if ((e.key === 'q' || e.key === 'Q') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    closeQrResult();
+    startQrSelect();
     return;
   }
   if (e.key === 'c') {
@@ -2883,6 +2927,233 @@ function toggleUI(forceShow) {
 }
 
 let lastEscPressAt = 0;
+// ===== QR コード読み取り (Q キー、両ビューア共通) =====
+// Q → 画面全体を覆う透明オーバーレイ上でドラッグして範囲指定 → zxing-wasm でデコード → 結果モーダル。
+// デコーダ (vendor/zxing/、wasm 約 1MB) は初回の読み取り時に遅延ロードする。
+const qrSelectEl = document.getElementById('qrSelect');
+const qrRectEl = document.getElementById('qrSelectRect');
+const qrOverlay = document.getElementById('qrOverlay');
+const qrBody = document.getElementById('qrBody');
+const QR_CLICK_SLOP = 6;                 // これ未満のドラッグはクリック扱い (= 表示範囲全体を読む)
+const QR_MAX_PIXELS = 4096 * 4096;       // デコーダに渡す画像の上限 (超える分は縮小)
+const QR_MIN_SIDE = 480;                 // 切り出しの長辺がこれ未満なら 2 倍に引き伸ばして渡す
+let qrDrag = null;
+let qrReaderPromise = null;
+
+function isQrSelecting() { return qrSelectEl.classList.contains('open'); }
+function startQrSelect() {
+  qrDrag = null;
+  qrRectEl.style.display = 'none';
+  qrSelectEl.classList.add('open');
+}
+function cancelQrSelect() {
+  qrDrag = null;
+  qrRectEl.style.display = 'none';
+  qrSelectEl.classList.remove('open');
+}
+function closeQrResult() {
+  qrOverlay.classList.remove('open');
+  qrBody.replaceChildren();
+}
+
+function loadQrReader() {
+  if (!qrReaderPromise) {
+    qrReaderPromise = import('./vendor/zxing/reader/index.js').then(m => {
+      // zxing-wasm は既定で wasm を jsDelivr から取りに行く。同梱したものを使わせる
+      const wasmUrl = new URL('./vendor/zxing/zxing_reader.wasm', location.href).href;
+      m.prepareZXingModule({ overrides: { locateFile: (path, prefix) => path.endsWith('.wasm') ? wasmUrl : prefix + path } });
+      return m;
+    });
+    qrReaderPromise.catch(() => { qrReaderPromise = null; });   // 失敗したら次回やり直す
+  }
+  return qrReaderPromise;
+}
+
+// 画面上の canvas と、それが表示しているページの対応。2 ページ持つのは見開き結合回転の 1 枚だけ
+function qrTargets() {
+  if (isScrollMode()) {
+    return [...viewer.querySelectorAll('.scroll-page canvas')].map(c => {
+      const pn = parseInt(c.closest('.scroll-page').dataset.page);
+      return { canvas: c, pages: pn ? [pn] : [] };
+    });
+  }
+  const pages = getSpreadPages(currentPage);
+  const cs = [...viewer.querySelectorAll('.page-container canvas')];
+  if (cs.length === pages.length) return cs.map((c, i) => ({ canvas: c, pages: [pages[i]] }));
+  if (cs.length === 1) return [{ canvas: cs[0], pages }];
+  return cs.map(c => ({ canvas: c, pages: [] }));
+}
+
+// canvas が画面上で占める矩形 r のうち sel と重なる部分を、canvas 側のピクセル密度のまま切り出す。
+// canvas は画面のものでなくてもよい (同じ絵を高解像度で描き直したものを同じ r で渡せる)
+function qrCrop(canvas, r, sel) {
+  const x1 = Math.max(r.left, sel.left), y1 = Math.max(r.top, sel.top);
+  const x2 = Math.min(r.right, sel.right), y2 = Math.min(r.bottom, sel.bottom);
+  if (x2 - x1 < 4 || y2 - y1 < 4 || !canvas.width || !canvas.height) return null;
+  const kx = canvas.width / r.width, ky = canvas.height / r.height;
+  const sx = Math.max(0, Math.floor((x1 - r.left) * kx)), sy = Math.max(0, Math.floor((y1 - r.top) * ky));
+  const sw = Math.min(canvas.width - sx, Math.ceil((x2 - x1) * kx)), sh = Math.min(canvas.height - sy, Math.ceil((y2 - y1) * ky));
+  if (sw < 8 || sh < 8) return null;
+  let k = 1;
+  if (sw * sh > QR_MAX_PIXELS) k = Math.sqrt(QR_MAX_PIXELS / (sw * sh));
+  else if (Math.max(sw, sh) < QR_MIN_SIDE) k = 2;
+  const dw = Math.max(1, Math.round(sw * k)), dh = Math.max(1, Math.round(sh * k));
+  // 範囲を QR ぎりぎりに取られても読めるよう、周囲に白い余白 (クワイエットゾーン) を足す
+  const pad = Math.max(8, Math.round(Math.max(dw, dh) * 0.04));
+  const out = document.createElement('canvas');
+  out.width = dw + pad * 2; out.height = dh + pad * 2;
+  const ctx = out.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.drawImage(canvas, sx, sy, sw, sh, pad, pad, dw, dh);
+  const img = ctx.getImageData(0, 0, out.width, out.height);
+  out.width = out.height = 0;
+  return img;
+}
+
+// 表示と同じ絵柄 (回転込み) のエクスポート解像度 canvas。PDF は 2x、アーカイブ画像は元画像の等倍
+async function qrHiResCanvas(pages) {
+  if (pages.length === 2) {
+    const s = [...pages].sort((a, b) => a - b);
+    return exportSpreadCanvas(s[0], s[1]);
+  }
+  if (pages.length === 1) return exportPageCanvas(pages[0]);
+  return null;
+}
+
+async function qrDecodeRect(sel) {
+  const targets = qrTargets()
+    .map(t => ({ ...t, r: t.canvas.getBoundingClientRect() }))
+    .filter(t => t.r.width > 0 && t.r.height > 0 &&
+      Math.min(t.r.right, sel.right) - Math.max(t.r.left, sel.left) >= 4 &&
+      Math.min(t.r.bottom, sel.bottom) - Math.max(t.r.top, sel.top) >= 4);
+  if (!targets.length) { showToast('指定した範囲にページがありません'); return; }
+  const job = busyBegin('QR コードを読み取り中...');
+  try {
+    const reader = await loadQrReader();
+    const opts = { formats: ['QRCode', 'MicroQRCode', 'RMQRCode'], tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, maxNumberOfSymbols: 16 };
+    const found = new Map();
+    const scan = async img => {
+      if (!img) return;
+      for (const r of await reader.readBarcodes(img, opts)) {
+        if (r.isValid !== false && r.text && !found.has(r.text)) found.set(r.text, r.format || 'QRCode');
+      }
+    };
+    // 1 回目: 画面に出ている canvas のピクセルをそのまま読む (追加の描画なし)
+    for (const t of targets) await scan(qrCrop(t.canvas, t.r, sel));
+    // 2 回目: エクスポート解像度で描き直して同じ範囲を読む (Fit 等の縮小表示で潰れた QR 用)。
+    // 1 回目で読めていても行う: 範囲に複数あると大きい QR だけ読めて小さい QR を取りこぼすため
+    for (const t of targets) {
+      const hi = await qrHiResCanvas(t.pages);
+      if (!hi) continue;
+      try {
+        if (hi.width > t.canvas.width * 1.1) await scan(qrCrop(hi, t.r, sel));
+      } finally {
+        releaseCanvasList([hi]);
+      }
+    }
+    if (!found.size) {
+      showToast('QR コードが見つかりませんでした (拡大表示するか範囲を取り直してください)', 4000);
+      return;
+    }
+    showQrResults([...found].map(([text, format]) => ({ text, format })));
+  } catch (e) {
+    console.error('[qr]', e);
+    showToast('QR コードの読み取りに失敗しました: ' + (e && e.message || e), 4000);
+  } finally {
+    busyEnd(job);
+  }
+}
+
+// 開けるのは http(s) の絶対 URL だけ。javascript: / data: / file: 等や、空白・制御文字を含むものは URL 扱いしない
+function qrHttpUrl(text) {
+  const t = text.trim();
+  if (!/^https?:\/\//i.test(t) || /[\s\u0000-\u001f\u007f]/.test(t)) return null;
+  try {
+    const u = new URL(t);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname ? u : null;
+  } catch (_) { return null; }
+}
+
+// 読み取った内容は信頼できない入力なので textContent でだけ扱い、URL も自動では開かない
+function showQrResults(results) {
+  const nodes = results.map(({ text, format }) => {
+    const url = qrHttpUrl(text);
+    const item = document.createElement('div');
+    item.className = 'qr-item';
+    const kind = document.createElement('div');
+    kind.className = 'qr-item-kind';
+    kind.textContent = (url ? 'URL' : 'テキスト') + ' — ' + format;
+    const body = document.createElement('div');
+    body.className = 'qr-item-text';
+    body.textContent = text;
+    item.append(kind, body);
+    if (url) {
+      // 実際の接続先 (国際化ドメインは punycode) を別に出し、見た目の似た文字で偽装されたホストに気付けるようにする
+      const host = document.createElement('div');
+      host.className = 'qr-item-host';
+      host.textContent = '接続先: ' + url.host;
+      item.appendChild(host);
+    }
+    const actions = document.createElement('div');
+    actions.className = 'qr-item-actions';
+    if (url) {
+      const openBtn = document.createElement('button');
+      openBtn.className = 'primary';
+      openBtn.textContent = '新しいタブで開く';
+      openBtn.addEventListener('click', () => { window.open(url.href, '_blank', 'noopener,noreferrer'); });
+      actions.appendChild(openBtn);
+    }
+    const copyBtn = document.createElement('button');
+    copyBtn.textContent = 'コピー';
+    copyBtn.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(text); showToast('Copied to clipboard'); }
+      catch (e) { showToast('Clipboard copy failed: ' + (e && e.message || e), 3000); }
+    });
+    actions.appendChild(copyBtn);
+    item.appendChild(actions);
+    return item;
+  });
+  qrBody.replaceChildren(...nodes);
+  qrOverlay.classList.add('open');
+}
+
+function qrDragRect(e) {
+  return {
+    left: Math.min(qrDrag.x, e.clientX), top: Math.min(qrDrag.y, e.clientY),
+    right: Math.max(qrDrag.x, e.clientX), bottom: Math.max(qrDrag.y, e.clientY),
+  };
+}
+qrSelectEl.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || qrDrag) return;
+  e.preventDefault();
+  qrDrag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  try { qrSelectEl.setPointerCapture(e.pointerId); } catch (_) {}
+});
+qrSelectEl.addEventListener('pointermove', e => {
+  if (!qrDrag || e.pointerId !== qrDrag.id) return;
+  const r = qrDragRect(e);
+  qrRectEl.style.left = r.left + 'px';
+  qrRectEl.style.top = r.top + 'px';
+  qrRectEl.style.width = (r.right - r.left) + 'px';
+  qrRectEl.style.height = (r.bottom - r.top) + 'px';
+  qrRectEl.style.display = 'block';
+});
+qrSelectEl.addEventListener('pointerup', e => {
+  if (!qrDrag || e.pointerId !== qrDrag.id) return;
+  let sel = qrDragRect(e);
+  if (sel.right - sel.left < QR_CLICK_SLOP && sel.bottom - sel.top < QR_CLICK_SLOP) {
+    sel = { left: 0, top: 0, right: document.documentElement.clientWidth, bottom: document.documentElement.clientHeight };
+  }
+  // オーバーレイは直後の click が済んでから外す (下のビューアに click が落ちてページ送りにならないように)
+  setTimeout(cancelQrSelect, 0);
+  qrDecodeRect(sel);
+});
+qrSelectEl.addEventListener('pointercancel', () => { qrDrag = null; qrRectEl.style.display = 'none'; });
+qrSelectEl.addEventListener('contextmenu', e => { e.preventDefault(); cancelQrSelect(); });
+document.getElementById('qrClose').addEventListener('click', closeQrResult);
+qrOverlay.addEventListener('click', e => { if (e.target === qrOverlay) closeQrResult(); });
+
 function handleEscape() {
   const now = Date.now();
   if (!isUIHidden() && lastEscPressAt > 0 && now - lastEscPressAt < 2000) {

@@ -21,6 +21,7 @@
   - `pica/pica.js` — Pica.js v10.0.3
   - `libarchive/libarchive.js` `worker-bundle.js` `libarchive.wasm` — libarchive.js v2.0.2
   - `vips/vips-es6.js` `vips.wasm` — wasm-vips (`?vips=1` 時のみロード)
+  - `zxing/reader/index.js` `share.js` `zxing_reader.wasm` — zxing-wasm v3.1.9 (QR コード読み取り、`Q` キーの初回使用時に遅延ロード)
 - `icons/` — PWA アイコン (192 / 512 / maskable) + 生成スクリプト `_generate.py`
 - `Firefly_Gemini_icon_776910.png` — アイコン右下に合成する意匠素材
 
@@ -249,6 +250,7 @@ EPUB はファイル名順が読み順と一致しないことが多いため、
 - Z キー: ズームトグル (300% + Pan + Map ↔ 元の設定に復元)
 - L キー: Last Read ページにジャンプ (しおり未有効時はエラーダイアログ)
 - M キー: Max Read ページにジャンプ (しおり未有効時はエラーダイアログ)
+- Q キー: QR コード読み取りの範囲選択を開始 (詳細は「QR コード読み取り」セクション)
 - I キー: 文書情報プロパティ (メタデータ) モーダルをトグル。PDF は両ビューア、EPUB は comic-viewer.html のみ (詳細は「文書情報プロパティ表示」セクション)
 - E キー: EPUB 構造解析を手動で再実行 (comic-viewer.html のみ。読み込み時に自動実行されるため通常は不要。詳細は「EPUB 構造解析」セクション)
 - T キー: EPUB 目次 (TOC) サイドバーの開閉 (comic-viewer.html のみ、構造解析後に有効)
@@ -534,6 +536,28 @@ EPUB はファイル名順が読み順と一致しないことが多いため、
 - `description` は HTML 断片が入っていることが多いので、`DOMParser` (text/html) でテキストだけ取り出す (`</p>` / `<br>` は改行にする)。**DOMParser の文書は不活性**で、スクリプトは動かず画像の取得も起きない (外部 URL の `<img>` を仕込んで通信が出ないことを確認済み)。最終的な出力は他の値と同じく `escapeText()` を通る
 - **本文リーダーの上に出す**: リフロー型 EPUB は開くと同時に本文リーダー (z-index 520) が出るので、`#docInfoOverlay` だけ z-index を 530 にし、keydown の `isEpubReaderOpen()` 分岐の中でも `I` を受け付ける。Escape は文書情報 → 本文リーダーの順に閉じる (文書情報の Escape 判定が先にある)
 
+### QR コード読み取り (`Q` キー、両ビューア共通)
+ページに印刷されている QR コードをデコードする。両ビューアで同一コード (`// ===== QR コード読み取り` のブロック)。**片方を直したらもう片方にも当てること**。
+
+- **操作**: `Q` で `#qrSelect` (画面全体を覆う透明オーバーレイ、z-index 450) を出し、ドラッグで範囲指定 → 離した時点でデコード。**ドラッグせずクリック (`QR_CLICK_SLOP` = 6px 未満) なら表示範囲全体**を読む。Escape / `Q` / 右クリックで中止。入口はキーボードのみ (ボタンは無い。ポインタイベントで書いてあるのでタッチでもドラッグ自体は動く)
+- **オーバーレイが入力を全部受ける**: `.viewer` の子ではないので、クリックのページ送り / Pan / テキスト選択 / wheel のページ送りはどれも動かない。keydown ハンドラも**先頭**で `isQrSelecting()` を見て Escape / Q 以外を捨てる。`pointerup` ではオーバーレイを `setTimeout(0)` で外す (直後の click が下のビューアに落ちないように)
+- **デコーダは zxing-wasm** (`vendor/zxing/`、ZXing-C++ の WASM 版)。`BarcodeDetector` は Windows の Chrome に無いので使っていない。`loadQrReader()` が初回の読み取り時に `import()` する
+  - **`prepareZXingModule` の `locateFile` 上書きが必須**: zxing-wasm は既定で wasm を **jsDelivr から取りに行く**。上書きしないとオフラインで動かず「CDN 依存なし」も破る。`cMapUrl` と同じ理由で `new URL(..., location.href).href` の絶対 URL を渡す
+  - 読むのは `QRCode` / `MicroQRCode` / `RMQRCode` のみ (v3 の形式名。v2 までとは綴りが違う)。`tryHarder` / `tryRotate` / `tryInvert` / `tryDownscale` はすべて ON
+  - **更新手順**: npm パッケージ `zxing-wasm` の tarball から `package/dist/es/reader/index.js` → `vendor/zxing/reader/index.js`、`package/dist/es/share.js` → `vendor/zxing/share.js`、`package/dist/reader/zxing_reader.wasm` → `vendor/zxing/zxing_reader.wasm` (`index.js` が `../share.js` を import するのでこの配置を崩さない)。JS 2 つの先頭にバージョン明記のバナーコメントを付け、`docs/webapp/vendor/zxing/` にも同じものを置き、`sw.js` の `CACHE_NAME` をインクリメントする。writer / full ビルドは不要
+- **2 段階で読む** (`qrDecodeRect()`):
+  1. 画面に出ている canvas のピクセルをそのまま切り出す (追加の描画なし)
+  2. `exportPageCanvas()` / `exportSpreadCanvas()` (PDF は 2x、アーカイブ画像は元画像の等倍) で描き直し、**同じ画面上の矩形**で切り出す。Fit 等の縮小表示では QR が 1 モジュール 1px 程度まで潰れて 1 回目では読めないため (実測: 570px 幅の Fit 表示で 110px 角の QR は 2 回目でのみ読めた)
+  - **1 回目で読めても 2 回目を省略しない**。範囲に複数の QR があると大きいものだけ 1 回目で読めて、小さいものを取りこぼす (実測)。結果はテキストで重複排除する。エクスポート canvas が画面の canvas より大きくないとき (`hi.width <= canvas.width * 1.1`) だけ飛ばす
+- **`qrCrop(canvas, r, sel)`** は「canvas が画面上で占める矩形 `r`」と選択範囲 `sel` の重なりを、**canvas 側のピクセル密度のまま**切り出す。画面の canvas でも描き直した canvas でも同じ `r` を渡せばよく、回転・高 DPI 描画 (`style.width` ≠ `canvas.width`) を意識しなくて済む。長辺が `QR_MIN_SIDE` (480px) 未満なら 2 倍に引き伸ばし、周囲に白い余白を足す (範囲を QR ぎりぎりに取られるとクワイエットゾーンが無くなって読めないため)
+- **`qrTargets()`** が canvas とページ番号を対応付ける: Scroll は `.scroll-page[data-page]`、それ以外は `.page-container canvas` を `getSpreadPages(currentPage)` と**表示順で**突き合わせる。canvas 1 枚にページ 2 つ = 見開き結合回転で、このときだけ `exportSpreadCanvas()` を使う
+- **結果モーダル** (`#qrOverlay`、枠は `annotation-modal*` を流用): 内容 / 「コピー」/ URL のときだけ「新しいタブで開く」(`window.open(url, '_blank', 'noopener,noreferrer')`)。インストール済み PWA では既定のブラウザ、Windows 版トレイアプリでは `NewWindowRequested` ハンドラ経由で既定のブラウザが開く
+- **セキュリティ**: QR の中身は信頼できない入力として扱う
+  - **自動では開かない** (必ずボタンを押させる)。URL 扱いするのは `qrHttpUrl()` を通った **http(s) の絶対 URL だけ**で、`javascript:` / `data:` / `file:` や空白・制御文字を含むものはただのテキストとして出す
+  - 表示は `textContent` のみ (`innerHTML` に入れない)
+  - 「接続先: <host>」を別行に出す。`URL.host` は国際化ドメインを punycode で返すので、見た目の似た文字で偽装されたホストに気付ける
+- CSS フィルター (Invert 等) は canvas のピクセルに乗らないので読み取りには影響しない (白黒反転した QR は `tryInvert` が拾う)
+
 ### 連続スクロールモード (Scroll、両ビューア共通)
 - viewMode セレクトに **Scroll** オプションを追加
 - 全ページを縦に並べて連続スクロール表示 (Webtoon形式)
@@ -704,7 +728,7 @@ EPUB はファイル名順が読み順と一致しないことが多いため、
 ## PWA / Service Worker
 
 ### `sw.js`
-- **`CACHE_NAME`**: バージョン文字列 (現在 `pdf-viewer-v58`)。**アセット更新時は必ず番号をインクリメント**してユーザーに新キャッシュを配信する
+- **`CACHE_NAME`**: バージョン文字列 (現在 `pdf-viewer-v59`)。**アセット更新時は必ず番号をインクリメント**してユーザーに新キャッシュを配信する
 - **`SHARE_CACHE`**: `share-stash-v1` — Web Share Target で受信したファイルを一時保存する専用キャッシュ (activate 時も削除対象外)
 - **`PRECACHE_URLS`**: インストール時に一括取得するリソース (HTML 2種、vendor/ 配下全ファイル、manifest、icons)。`fetch(url, { cache: 'reload' })` でブラウザキャッシュをバイパス
 - **`activate`**: `CACHE_NAME` と `SHARE_CACHE` 以外の旧キャッシュを削除し `self.clients.claim()`

@@ -26,7 +26,8 @@ pdf-viewer-with-screenshot/
 │   ├── pdfjs/             #   PDF.js v4.9.155
 │   ├── pica/              #   Pica.js v10.0.2
 │   ├── libarchive/        #   libarchive.js v2.0.2
-│   └── vips/              #   wasm-vips v0.0.18 (optional, used with ?vips=1)
+│   ├── vips/              #   wasm-vips v0.0.18 (optional, used with ?vips=1)
+│   └── zxing/             #   zxing-wasm v3.1.9 (QR code reader, loaded on first use)
 ├── icons/                 # PWA icons + generator
 ├── README.md              # This file
 └── CLAUDE.md              # AI development guide
@@ -158,6 +159,7 @@ Open `http://localhost:8000/comic-viewer.html` in your browser.
 | `L` キー | Last Read ページにジャンプ / Jump to last read page |
 | `M` キー | Max Read ページにジャンプ / Jump to max read page |
 | `I` キー | 文書情報プロパティを表示 (PDF / EPUB) / Show document properties (PDF / EPUB) |
+| `Q` キー | ページ内の QR コードを読み取る (ドラッグで範囲指定、クリックで表示範囲全体。URL なら新しいタブで開ける) / Read a QR code on the page (drag to select, click for the whole view; URLs can be opened in a new tab) |
 | `E` キー | EPUB 構造解析の再実行 (読み込み時に自動実行) / Re-analyze EPUB structure (runs automatically on open) |
 | `T` キー | EPUB 目次の開閉 / Toggle EPUB table of contents |
 | `R` キー | EPUB 本文テキストを表示 / Open the EPUB text reader |
@@ -452,6 +454,7 @@ Automatically fixes garbled Shift-JIS filenames in Windows-created ZIP/CBZ files
 - [PDF.js](https://mozilla.github.io/pdf.js/) v4.9.155 — PDF rendering (vendored)
 - [Pica.js](https://github.com/nodeca/pica) v10.0.2 — High-quality image downscaling with unsharp mask, runs in a Web Worker (vendored)
 - [wasm-vips](https://www.npmjs.com/package/wasm-vips) v0.0.18 (libvips 8.18.3) — Optional high-quality resize via libvips WASM (`?vips=1`, vendored)
+- [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) v3.1.9 (ZXing-C++) — QR code reader for the `Q` key (vendored, WASM, loaded on first use)
 - `sw.js` (self-hosted Service Worker) — Precache for offline use + COOP/COEP headers for SharedArrayBuffer (wasm-vips only)
 - [libarchive.js](https://github.com/nika-begiashvili/libarchivejs) v2.0.2 — Archive extraction (vendored, WASM, comic-viewer.html only)
 - Vanilla JavaScript (ES Modules)
@@ -471,6 +474,7 @@ All third-party libraries are bundled under `vendor/`; no CDN requests are made.
 | `vendor/pica/pica.js` | 53KB | 高品質縮小 (自己完結型 ESM、Worker をバンドル済み) / High-quality downscaling (self-contained ESM with bundled worker) |
 | `vendor/libarchive/` | ~1MB (JS 68KB + WASM 979KB) | アーカイブ展開 / Archive extraction |
 | `vendor/vips/` | ~4.9MB (JS 78KB + WASM 4.8MB) | wasm-vips (`?vips=1` 時のみ使用) / wasm-vips (only used with `?vips=1`) |
+| `vendor/zxing/` | ~1MB (JS 64KB + WASM 936KB) | QR コード読み取り (`Q` キーの初回使用時にロード) / QR code reader (loaded on first use of the `Q` key) |
 
 libarchive.js の Worker は同一オリジンから直接起動します (CDN 時代に必要だった `fetch` → `import.meta.url` 差し替え → `blob:` URL のワークアラウンドは不要になりました)。
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pdf-viewer-v58';
+const CACHE_NAME = 'pdf-viewer-v59';
 const SHARE_CACHE = 'share-stash-v1';
 const PRECACHE_URLS = [
   './',
@@ -18,6 +18,9 @@ const PRECACHE_URLS = [
   './vendor/libarchive/libarchive.wasm',
   './vendor/vips/vips-es6.js',
   './vendor/vips/vips.wasm',
+  './vendor/zxing/reader/index.js',
+  './vendor/zxing/share.js',
+  './vendor/zxing/zxing_reader.wasm',
 ];
 
 self.addEventListener('install', (event) => {
