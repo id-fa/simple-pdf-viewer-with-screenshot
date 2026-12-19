@@ -72,8 +72,7 @@
     <div class="card">
       <h2>アクセス URL</h2>
       <ul class="urls" id="urls"></ul>
-      <p class="muted">スマートフォン / タブレットからは同じ Wi-Fi に繋いで LAN の URL を開いてください (QR コードで読み取れます)。<br>
-        Windows ファイアウォールの確認ダイアログが出たら「プライベート ネットワーク」で許可してください。</p>
+      <p class="muted" id="urlHint"></p>
     </div>
     <div class="card">
       <h2>ライブラリ</h2>
@@ -86,6 +85,10 @@
     <div class="card">
       <h2>サーバー</h2>
       <dl class="kv" id="srvInfo"></dl>
+      <div class="row" style="margin-top:10px">
+        <button class="btn sec btn-restart" type="button" hidden>サーバーを再起動</button>
+        <span class="muted restart-msg"></span>
+      </div>
     </div>
   </section>
 
@@ -120,6 +123,10 @@
             </select>
           </label>
         </div>
+        <label class="f" style="margin-top:10px">公開 URL (任意。リバースプロキシ等を経由して外からアクセスするときの URL)
+          <input type="text" name="publicUrl" placeholder="https://books.example.com/" autocomplete="off" spellcheck="false">
+        </label>
+        <p class="muted">設定すると「状態」タブのアクセス URL に QR コード付きで表示します。表示用の設定で、サーバーの待ち受けやリバースプロキシ自体の動作は変わりません。</p>
         <label class="c" style="margin-top:8px"><input type="checkbox" name="coi">COOP / COEP ヘッダーを付ける (wasm-vips 用)</label>
         <p class="muted">
           ビューアの高品質縮小エンジンを wasm-vips (Filter ポップアップの「HQ engine: wasm-vips」/ <code>?vips=1</code>) に切り替える場合にだけ必要です。
@@ -170,12 +177,13 @@
       <div class="card" id="appCard" hidden>
         <h2>アプリ</h2>
         <label class="c"><input type="checkbox" name="autoStart">Windows にサインインしたとき自動で起動する (トレイに常駐)</label>
+        <label class="c" style="margin-top:6px"><input type="checkbox" name="exitOnClose">ウィンドウを閉じたときにアプリ (サーバー) を終了する (オフならトレイに収納して動き続ける)</label>
       </div>
 
       <div class="row">
         <button class="btn" id="btnSave" type="button">保存</button>
         <button class="btn sec" id="btnReload" type="button">読み直す</button>
-        <button class="btn" id="btnRestart" type="button" hidden>再起動して反映</button>
+        <button class="btn sec btn-restart" type="button" hidden>サーバーを再起動</button>
         <span class="muted" id="cfgPath"></span>
       </div>
       <div class="msg" id="saveMsg"></div>
@@ -248,13 +256,21 @@
   // ---- タブ
   $$('nav button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
   function showTab(name) {
+    const cur = ($('section.tab.active') || {}).id;
+    const leavingSettings = cur === 'tab-settings' && name !== 'settings';
+    // 設定タブに戻ると読み直すので、保存していない編集はここで確認してから捨てる
+    if (leavingSettings && isDirty()) {
+      if (!confirm('保存していない設定の変更があります。\n破棄して移動しますか？ (キャンセルで設定タブに留まります)')) return;
+      cfgSnapshot = null;
+    }
     $$('nav button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
     $$('section.tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + name));
     history.replaceState(null, '', '#' + name);
     if (name === 'log') loadLog();
-    if (name === 'settings') loadConfig();
+    if (name === 'settings' && cur !== 'tab-settings') loadConfig();   // 押し直しでは読み直さない (編集中の内容を消さない)
   }
-  if (location.hash && $('#tab-' + location.hash.slice(1))) showTab(location.hash.slice(1));
+  // app.html (トレイアプリのシェル) から「表紙」タブ等へ直接切り替えるための入口
+  window.__showTab = (name) => { if (/^[a-z]+$/.test(name) && $('#tab-' + name)) showTab(name); };
 
   if (!token) {
     showMsg($('#tokenMsg'), 'warn', 'トークンがありません。サーバーのログに出ている「設定画面」の URL (…/admin.html?token=…) から開いてください。トレイアプリなら「設定」メニューから開けます。');
@@ -271,13 +287,25 @@
     }
     const s = status;
     $('#hdrState').textContent = (s.configured ? (s.rootExists ? '稼働中' : 'root フォルダが見つかりません') : 'root 未設定') + ' · v' + s.version;
-    $('#urls').innerHTML = s.urls.map((u, i) => {
-      const v = u + 'comic-viewer.html';
-      const lan = i > 0;
-      return `<li><a href="${esc(v)}" target="_blank" rel="noopener">${esc(v)}</a>` +
-        (lan ? `<details><summary>QR</summary><span class="qr"><img alt="QR" src="../__admin/qr.png?url=${encodeURIComponent(v)}&token=${encodeURIComponent(token || '')}"></span></details>` : '<span class="pill">この PC</span>') +
-        `</li>`;
-    }).join('');
+    const qr = (v) => `<details><summary>QR</summary><span class="qr"><img alt="QR" src="../__admin/qr.png?url=${encodeURIComponent(v)}&token=${encodeURIComponent(token || '')}"></span></details>`;
+    const link = (v) => `<a href="${esc(v)}" target="_blank" rel="noopener">${esc(v)}</a>`;
+    // 公開 URL (リバースプロキシ用の任意設定)。.html で終わっていればそのまま、ベース URL ならビューアのファイル名を足す
+    const pub = s.publicUrl ? (/\.html$/i.test(s.publicUrl) ? s.publicUrl : s.publicUrl + 'comic-viewer.html') : '';
+    const isLan = s.bind === 'lan';
+    $('#urls').innerHTML =
+      (pub ? `<li>${link(pub)}<span class="pill ok">公開 URL</span>${qr(pub)}</li>` : '') +
+      s.urls.map((u, i) => {
+        const v = u + 'comic-viewer.html';
+        return `<li>${link(v)}` + (i > 0 ? qr(v) : '<span class="pill">この PC</span>') + `</li>`;
+      }).join('');
+    // 待ち受けが「この PC だけ」のときは LAN の URL が無いので、LAN 向けの案内は出さない
+    $('#urlHint').innerHTML = isLan
+      ? 'スマートフォン / タブレットからは同じ Wi-Fi に繋いで LAN の URL を開いてください (QR コードで読み取れます)。' +
+        (pub ? ' LAN の外からは公開 URL を使います。' : '') +
+        '<br>Windows ファイアウォールの確認ダイアログが出たら「プライベート ネットワーク」で許可してください。'
+      : pub
+        ? 'スマートフォン / タブレットからは公開 URL を開いてください (QR コードで読み取れます)。待ち受けは「この PC だけ」なので、LAN から直接は開けません。'
+        : '待ち受けが「この PC だけ」になっているため、他の端末からは開けません。スマートフォン等から使うには「設定」タブで待ち受けを「LAN に公開」にするか、リバースプロキシを置いて公開 URL を設定してください。';
     const idx = s.index;
     $('#libInfo').innerHTML =
       kv('root', s.configured ? esc(s.root) + (s.rootExists ? '' : ' <span class="pill ng">見つかりません</span>') : '<span class="pill warn">未設定 — 「設定」タブで選んでください</span>') +
@@ -292,7 +320,8 @@
       kv('設定ファイル', `<span class="mono">${esc(s.configPath)}</span>` + (s.configExists ? '' : ' <span class="pill">未作成 (保存すると作られます)</span>')) +
       kv('データフォルダ', `<span class="mono">${esc(s.dataDir)}</span>`) +
       kv('実行形態', s.app.isApp ? 'トレイアプリ' : 'ヘッドレス / サービス');
-    $('#btnRestart').hidden = !(s.restartRequired && s.app.canRestart);
+    // 再起動ボタンは常に出す (ポート / 待ち受け以外の変更でも、設定を確実に読み直させたいときに使える)
+    $$('.btn-restart').forEach((b) => { b.hidden = !s.app.canRestart; });
     $('#appCard').hidden = !s.app.isApp;
     $('#btnPick').hidden = !s.app.isApp;
     renderCoverState(s.covers);
@@ -309,6 +338,9 @@
   // ---- 設定
   const form = $('#cfgForm');
   let hasPass = false;
+  // 読み込み直後 / 保存直後のフォーム内容。今の内容と違えば「未保存の変更あり」
+  let cfgSnapshot = null;
+  const isDirty = () => cfgSnapshot !== null && JSON.stringify(collectConfig()) !== cfgSnapshot;
   function setVal(name, v) { const el = form.elements[name]; if (!el) return; if (el.type === 'checkbox') el.checked = !!v; else el.value = v ?? ''; }
   function getVal(name) { const el = form.elements[name]; return el.type === 'checkbox' ? el.checked : el.value; }
   const num = (name) => { const v = parseInt(getVal(name), 10); return isNaN(v) ? 0 : v; };
@@ -323,6 +355,7 @@
     setVal('root', c.root); setVal('label', c.label); setVal('exts', c.exts.join(', '));
     setVal('maxEntries', c.maxEntries); setVal('maxDepth', c.maxDepth); setVal('followSymlinks', c.followSymlinks);
     setVal('port', c.port); setVal('bind', c.bind); setVal('coi', c.coi);
+    setVal('publicUrl', c.publicUrl); setVal('exitOnClose', c.exitOnClose);
     setVal('authUser', c.auth ? c.auth.user : ''); setVal('authPass', ''); setVal('authRealm', c.auth ? c.auth.realm : '');
     form.elements.authPass.placeholder = hasPass ? '(変更しない場合は空のまま)' : '';
     setVal('coversAuto', c.covers.auto); setVal('coversFormat', c.covers.format); setVal('coversQuality', c.covers.quality);
@@ -331,6 +364,7 @@
     setVal('coversPassthrough', c.covers.passthrough); setVal('coverSuffix', c.coverSuffix); setVal('coverExts', c.coverExts.join(', '));
     setVal('autoStart', status && status.app.autoStart);
     $('#cfgPath').textContent = r.configPath;
+    cfgSnapshot = JSON.stringify(collectConfig());
   }
   function collectConfig() {
     const user = String(getVal('authUser')).trim();
@@ -338,6 +372,7 @@
       root: String(getVal('root')).trim(), label: getVal('label'), exts: list('exts'),
       maxEntries: num('maxEntries'), maxDepth: num('maxDepth'), followSymlinks: getVal('followSymlinks'),
       port: num('port'), bind: getVal('bind'), coi: getVal('coi'),
+      publicUrl: String(getVal('publicUrl')).trim(), exitOnClose: getVal('exitOnClose'),
       auth: user ? { user, pass: getVal('authPass'), realm: getVal('authRealm') || 'Library' } : null,
       coverSuffix: getVal('coverSuffix'), coverExts: list('coverExts'),
       covers: {
@@ -360,7 +395,7 @@
         await api('/autostart', { method: 'POST', body: { enabled: cfg.autoStart } });
       }
       let text = '保存しました。';
-      if (r.restartRequired) text += status && status.app.canRestart ? ' ポート / 待ち受けの変更は「再起動して反映」を押すと有効になります。' : ' ポート / 待ち受けの変更はサーバーの再起動後に有効になります。';
+      if (r.restartRequired) text += status && status.app.canRestart ? ' ポート / 待ち受けの変更は「サーバーを再起動」を押すと有効になります。' : ' ポート / 待ち受けの変更はサーバーの再起動後に有効になります。';
       showMsg($('#saveMsg'), r.restartRequired ? 'warn' : 'ok', text);
       await loadStatus();
       await loadConfig();
@@ -375,10 +410,16 @@
     try { const r = await api('/pick-folder', { method: 'POST' }); if (r.path) setVal('root', r.path); }
     catch (e) { showMsg($('#saveMsg'), 'ng', e.message); }
   });
-  $('#btnRestart').addEventListener('click', async () => {
-    showMsg($('#saveMsg'), 'warn', '再起動しています... 新しいポートの場合はウィンドウが自動で移動します。');
-    try { await api('/restart', { method: 'POST' }); } catch (e) { showMsg($('#saveMsg'), 'ng', e.message); }
-  });
+  $$('.btn-restart').forEach((b) => b.addEventListener('click', async () => {
+    // 再起動は保存済みの設定ファイルを読み直すので、未保存の編集は反映されない
+    if (isDirty() && !confirm('保存していない設定の変更があります。\n保存せずに再起動すると変更は破棄されます。再起動しますか？')) return;
+    cfgSnapshot = null;
+    const text = '再起動しています... 完了するとウィンドウが自動で読み込み直されます。';
+    showMsg($('#saveMsg'), 'warn', text);
+    $$('.restart-msg').forEach((m) => { m.textContent = text; });
+    try { await api('/restart', { method: 'POST' }); }
+    catch (e) { showMsg($('#saveMsg'), 'ng', e.message); $$('.restart-msg').forEach((m) => { m.textContent = e.message; }); }
+  }));
 
   // ---- 表紙
   function renderCoverState(c) {
@@ -452,6 +493,7 @@
   $('#btnLogReload').addEventListener('click', loadLog);
 
   // ---- 起動
+  { const h = location.hash.slice(1); if (/^[a-z]+$/.test(h) && $('#tab-' + h)) showTab(h); }
   loadStatus().then(() => { if ($('#tab-settings').classList.contains('active')) loadConfig(); });
   connectEvents();
   setInterval(loadStatus, 15000);

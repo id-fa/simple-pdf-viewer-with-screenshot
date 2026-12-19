@@ -39,6 +39,28 @@ Apache or ImageMagick. Phones on the same Wi-Fi use the existing PWA unchanged.
 設定ファイルは `%LocalAppData%\Comic-Viewer-F\library.config.json` に保存されます
 (exe と同じフォルダに `library.config.json` を置けばポータブル運用)。
 
+### データの保存場所 / Where data is stored
+
+**設定ファイルのあるフォルダがそのままデータフォルダ**になります。次のものが同じ場所に作られます。
+
+| 名前 | 内容 |
+|---|---|
+| `library.config.json` | 設定 |
+| `app.log` | トレイアプリの動作ログ (1MB で作り直し) |
+| `WebView2\` | ウィンドウ内ビューアのプロファイル (しおり・フィルタ等の localStorage、キャッシュ) |
+| `covercache\` | 縮小した表紙のキャッシュ |
+
+- 既定: `%LocalAppData%\Comic-Viewer-F\`
+- ポータブル運用 (exe の隣に `library.config.json`) / `--config=PATH` 指定: その設定ファイルのフォルダ。
+  **`%LocalAppData%` には何も作りません** (exe のフォルダが書き込み可能である必要があります)
+- 例外は次の 2 つだけです
+  - 「Windows 起動時に開始」をオンにしたとき: レジストリ `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` に 1 項目
+  - 起動済みのアプリへファイルを渡すとき (ファイル関連付け): `%TEMP%\Comic-Viewer-F-open-request.txt` を一瞬だけ作って消す
+
+> v1.1.0 までは、ポータブル運用でも `app.log` と `WebView2\` だけ `%LocalAppData%\Comic-Viewer-F\` に作られていました。
+> 以前の環境のウィンドウ内ビューアのしおり等を引き継ぐには、アプリを終了してからその `WebView2` フォルダを
+> exe のフォルダへコピーしてください (不要なら `%LocalAppData%\Comic-Viewer-F\` ごと削除して構いません)。
+
 ## トレイメニュー
 
 | 項目 | 動作 |
@@ -48,7 +70,7 @@ Apache or ImageMagick. Phones on the same Wi-Fi use the existing PWA unchanged.
 | 設定… | 設定画面 (状態 / 設定 / 表紙 / ログ) |
 | 表紙を生成 | 不足分だけ / すべて作り直す |
 | Windows 起動時に開始 | サインイン時にトレイへ常駐 (`HKCU\...\Run`) |
-| 終了 | サーバーを止めて終了 (ウィンドウの × は隠すだけ) |
+| 終了 | サーバーを止めて終了 (ウィンドウの × は既定では隠すだけ。設定「ウィンドウを閉じたときにアプリを終了する」で × でも終了にできる) |
 
 ## 設定 / Configuration
 
@@ -67,6 +89,11 @@ Apache or ImageMagick. Phones on the same Wi-Fi use the existing PWA unchanged.
 | `coi` | false | 全レスポンスに COOP / COEP を付ける (wasm-vips 用) |
 | `covers` | 下記 | 表紙生成 |
 | `autoStart` | true | (設定画面の表示用) |
+| `publicUrl` | `""` | 外向きのアクセス URL (任意)。リバースプロキシ等を前に置いたときに設定すると、設定画面の「アクセス URL」に QR コード付きで表示される。表示専用で待ち受けには影響しない。`https://books.example.com/` のようなベース URL か、`.html` で終わるビューアの URL |
+| `exitOnClose` | false | トレイアプリ: ウィンドウを閉じたときトレイに収納せず、アプリ (サーバー) ごと終了する |
+
+ポート / 待ち受け以外の設定は保存した時点で反映されます。設定画面の「サーバーを再起動」はトレイアプリなら常に使えるので、
+反映が怪しいとき (Basic 認証を変えた直後など) はそこから再起動できます。
 
 `covers`: `auto` (起動時 + 監視で自動生成) / `format` (webp \| jpeg \| png) / `quality` / `maxWidth` / `maxHeight` /
 `sort` (lexical \| natural) / `epubCover` (spine \| metadata) / `matchMtime` / `pdfDpi` / `maxCandidates` / `passthrough`
@@ -154,7 +181,10 @@ dotnet publish src\LibraryServer.Host\LibraryServer.Host.csproj -c Release -r wi
 ## 制限 / Limitations
 
 - LAN への配信は HTTP 平文です。Basic 認証は資格情報を毎回 base64 で送るだけなので、LAN の外に公開するなら HTTPS の
-  リバースプロキシ (Caddy / nginx / Cloudflare Tunnel 等) を前に置いてください
+  リバースプロキシ (Caddy / nginx / Cloudflare Tunnel 等) を前に置いてください。その URL を `publicUrl` に設定すると
+  設定画面に QR コード付きで出ます (待ち受けを「この PC だけ」にしてプロキシ経由だけで公開する構成でも使えます)
+- リバースプロキシを**同じ PC** で動かすと、サーバーから見た接続元がループバックになります。管理 API はトークンで守られていますが、
+  念のためプロキシ側で `/__` 始まりのパス (`/__app/` `/__admin/` `/__local/`) を外へ通さない設定にしてください
 - iOS Safari は HTTP では Service Worker が動かないため、PWA としてのインストールやオフライン動作はできません
   (閲覧とファイルを開く操作は可能)
 - AVIF / JXL / HEIC だけで構成された書庫の表紙は作れません (再エンコードせずそのまま置く `passthrough` なら可)

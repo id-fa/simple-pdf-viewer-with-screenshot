@@ -6,7 +6,9 @@ internal static class Program
 {
     private const string MutexName = @"Local\LibraryServer.App.SingleInstance";
     public const string ShowEventName = @"Local\LibraryServer.App.Show";
-    public static string OpenRequestPath => Path.Combine(Path.GetDirectoryName(AppLog.Path)!, "open-request.txt");
+    // 2 つ目のインスタンスが「開きたいファイル」を 1 つ目に渡すための一時ファイル (読んだらすぐ消す)。
+    // データフォルダは --config の有無でインスタンスごとに変わりうるので、必ず一致する %TEMP% に置く
+    public static string OpenRequestPath => Path.Combine(Path.GetTempPath(), "Comic-Viewer-F-open-request.txt");
 
     [STAThread]
     private static int Main(string[] args)
@@ -25,6 +27,8 @@ internal static class Program
             return opts.Errors.Count > 0 ? 2 : 0;
         }
 
+        AppLog.UseConfigLocation(opts.ConfigPath);
+
         using var mutex = new Mutex(initiallyOwned: true, MutexName, out var createdNew);
         if (!createdNew)
         {
@@ -33,7 +37,6 @@ internal static class Program
             {
                 if (opts.Positional.Count > 0)
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(OpenRequestPath)!);
                     File.WriteAllLines(OpenRequestPath, opts.Positional.Select(Path.GetFullPath));
                 }
                 using var ev = EventWaitHandle.OpenExisting(ShowEventName);

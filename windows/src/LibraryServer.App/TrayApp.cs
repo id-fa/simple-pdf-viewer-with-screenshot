@@ -118,8 +118,8 @@ internal sealed class TrayApp : ApplicationContext
         var firstRun = rt != null && !rt.Config.IsConfigured;
         if (_form is { IsDisposed: false } && _form.Visible)
         {
-            // 再起動 (ポート変更) 後: 新しい URL に移動する
-            _form.Navigate(_server.AppUrl(firstRun ? "admin" : ""));
+            // 再起動後: 新しい URL (ポートが変わっていることがある) に移動する。設定画面から再起動したときは設定画面に戻す
+            _form.Navigate(_server.AppUrl(firstRun || _server.Restarted ? "admin" : ""));
         }
         else if (!_opts.Minimized || firstRun)
         {
@@ -161,7 +161,7 @@ internal sealed class TrayApp : ApplicationContext
         AppLog.Write($"OpenFile: {full} -> {(rel != null ? "lib" : "local")}");
         if (_form == null || _form.IsDisposed)
         {
-            _form = new MainForm(_icon);
+            _form = CreateForm();
             _form.Navigate(_server.AppUrl("", query));
             _form.Show();
             return;
@@ -217,13 +217,16 @@ internal sealed class TrayApp : ApplicationContext
         if (!_server.IsRunning) return;
         if (_form == null || _form.IsDisposed)
         {
-            _form = new MainForm(_icon);
+            _form = CreateForm();
             _form.Navigate(_server.AppUrl(tab));
             _form.Show();
             return;
         }
         _form.ShowTab(tab, _server.AppUrl(tab));
     }
+
+    private MainForm CreateForm() =>
+        new(_icon, () => _server.Runtime?.Config.ExitOnClose == true, () => _ = ExitAsync());
 
     private void RunCovers(CoverJob job)
     {

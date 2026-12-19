@@ -7,7 +7,7 @@ namespace LibraryServer.App;
 
 /// <summary>
 /// WebView2 1 枚のウィンドウ。中身は同じサーバーが配信する app.html (コミック / PDF / 設定 のタブ)。
-/// 閉じるボタンは「隠す」だけで、終了はトレイメニューから。
+/// 閉じるボタンは既定では「隠す」だけで、終了はトレイメニューから。設定 exitOnClose が有効なら閉じるとアプリごと終了する。
 /// </summary>
 internal sealed class MainForm : Form
 {
@@ -20,8 +20,15 @@ internal sealed class MainForm : Form
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool AllowClose { get; set; }
 
-    public MainForm(Icon icon)
+    private readonly Func<bool> _exitOnClose;
+    private readonly Action _requestExit;
+
+    /// <param name="exitOnClose">閉じるボタンでアプリを終了する設定か (閉じるたびに現在の設定を見る)</param>
+    /// <param name="requestExit">アプリ全体の終了を依頼する (TrayApp.ExitAsync)</param>
+    public MainForm(Icon icon, Func<bool> exitOnClose, Action requestExit)
     {
+        _exitOnClose = exitOnClose;
+        _requestExit = requestExit;
         Text = "Comic Viewer — Library Server";
         Icon = icon;
         StartPosition = FormStartPosition.CenterScreen;
@@ -51,7 +58,8 @@ internal sealed class MainForm : Form
         AppLog.Write("WebView2: init");
         try
         {
-            var userData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ConfigStore.AppFolderName, "WebView2");
+            // プロファイル (localStorage = しおり等を含む) はデータフォルダに置く。ポータブル運用では exe のフォルダ
+            var userData = Path.Combine(AppLog.DataDir, "WebView2");
             var env = await CoreWebView2Environment.CreateAsync(userDataFolder: userData);
             await _web.EnsureCoreWebView2Async(env);
             var core = _web.CoreWebView2;
@@ -137,6 +145,10 @@ internal sealed class MainForm : Form
         {
             e.Cancel = true;
             Hide();
+            // 終了処理は FormClosing を抜けてから (中で Close し直すと再入する)
+            bool exit;
+            try { exit = _exitOnClose(); } catch (Exception) { exit = false; }
+            if (exit) BeginInvoke(_requestExit);
             return;
         }
         base.OnFormClosing(e);

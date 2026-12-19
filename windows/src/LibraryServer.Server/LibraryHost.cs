@@ -105,6 +105,7 @@ public static class LibraryHost
             var bound = app.Urls.Select(u => Uri.TryCreate(u, UriKind.Absolute, out var uri) ? uri.Port : 0).FirstOrDefault(p => p > 0);
             if (bound > 0) rt.BoundPort = bound;
             foreach (var u in rt.Urls()) log.LogInformation("Listening: {Url}comic-viewer.html", u);
+            if (rt.Config.PublicUrl.Length > 0) log.LogInformation("公開 URL / Public URL: {Url}", rt.Config.PublicUrl);
             log.LogInformation("設定画面 / Admin: http://127.0.0.1:{Port}/__app/admin.html?token={Token}", rt.BoundPort, token.Value);
             if (!rt.Config.IsConfigured) log.LogWarning("root が未設定です。設定画面で公開フォルダを選ぶか、library.config.json の root か --root=DIR を指定してください ({Path})", store.Path);
             else _ = rt.Index.RebuildAsync().ContinueWith(_ => { }, TaskContinuationOptions.OnlyOnFaulted);

@@ -22,6 +22,8 @@ internal sealed class ServerController : IAppIntegration, IAsyncDisposable
     public RingLog? Log => _app?.Services.GetService<RingLog>();
     public bool IsRunning => _app != null;
     public string? LastError { get; private set; }
+    /// <summary>直近の起動が設定画面からの再起動だったか</summary>
+    public bool Restarted { get; private set; }
 
     /// <summary>(再) 起動が完了したとき。UI スレッドで呼ぶ</summary>
     public event Action? Started;
@@ -150,6 +152,7 @@ internal sealed class ServerController : IAppIntegration, IAsyncDisposable
     public async Task RestartAsync()
     {
         await StopAsync();
+        Restarted = true;
         await StartAsync();
     }
 

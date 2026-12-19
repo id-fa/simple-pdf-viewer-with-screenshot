@@ -114,6 +114,7 @@ public static class AdminApi
             port = rt.BoundPort,
             bind = rt.BoundLocalhostOnly ? "localhost" : "lan",
             urls = rt.Urls(),
+            publicUrl = cfg.PublicUrl,
             configPath = rt.Store.Path,
             configExists = rt.Store.Exists,
             dataDir = rt.Store.DataDirectory,
@@ -174,6 +175,10 @@ public static class AdminApi
             {
                 incoming.Auth.Pass = BasicAuth.HashPassword(incoming.Auth.Pass);
             }
+        }
+        if (!LibraryConfig.TryNormalizePublicUrl(incoming.PublicUrl, out _))
+        {
+            return Results.Json(new { error = "公開 URL は http:// か https:// で始まる URL を指定してください / publicUrl must be an absolute http(s) URL" }, Json, statusCode: 400);
         }
         incoming.Normalize();
         if (incoming.IsConfigured && !Directory.Exists(incoming.Root))

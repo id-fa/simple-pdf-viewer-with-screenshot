@@ -45,12 +45,18 @@
   };
   const frames = {};
   const box = document.getElementById('frames');
-  function show(name) {
+  // name は 'admin/covers' のように「画面/設定画面内のタブ」も受ける (トレイメニューの「表紙を生成」)
+  function show(full) {
+    const [name, sub] = String(full).split('/');
+    if (!src[name]) return;
+    if (frames[name] && name === 'admin' && sub) {
+      try { frames.admin.contentWindow.__showTab(sub); } catch (e) {}
+    }
     if (!frames[name]) {
       const f = document.createElement('iframe');
       let s = src[name];
       if (name === 'comic' && viewerQuery) { s += (viewerQuery.startsWith('?') ? '' : '?') + viewerQuery; viewerQuery = ''; }
-      if (name === 'admin' && location.hash) s += location.hash;
+      if (name === 'admin' && sub) s += '#' + sub;
       f.src = s;
       f.allow = 'fullscreen; clipboard-write; clipboard-read';
       f.setAttribute('allowfullscreen', '');
@@ -72,8 +78,8 @@
     else { viewerQuery = query; }
     show('comic');
   };
-  const initial = (location.hash || '').replace(/^#/, '').split('/')[0];
-  show(src[initial] ? initial : 'comic');
+  const initial = (location.hash || '').replace(/^#/, '');
+  show(src[initial.split('/')[0]] ? initial : 'comic');
 })();
 </script>
 </body>

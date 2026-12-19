@@ -49,6 +49,15 @@ public sealed class LibraryConfig
     /// <summary>Windows ログオン時にトレイアプリを起動する</summary>
     public bool AutoStart { get; set; } = true;
 
+    /// <summary>
+    /// 外向きのアクセス URL (任意)。リバースプロキシ等を前に置いたとき、設定画面の「アクセス URL」に QR 付きで出すためだけの
+    /// 表示用の値で、待ち受けには影響しない。ベース URL (末尾 /) か、.html で終わるビューアの URL
+    /// </summary>
+    public string PublicUrl { get; set; } = "";
+
+    /// <summary>トレイアプリ: ウィンドウを閉じたらトレイに収納せずアプリ (サーバー) ごと終了する</summary>
+    public bool ExitOnClose { get; set; }
+
     // ---- 導出値 ----
 
     [JsonIgnore]
@@ -81,10 +90,30 @@ public sealed class LibraryConfig
         if (MaxDepth < 0) MaxDepth = 0;
         if (Port < 1 || Port > 65535) Port = DefaultPort;
         Bind = BindLocalhostOnly ? "localhost" : "lan";
+        PublicUrl = TryNormalizePublicUrl(PublicUrl, out var pub) ? pub : "";
         if (Auth != null && (string.IsNullOrEmpty(Auth.User) || string.IsNullOrEmpty(Auth.Pass))) Auth = null;
         Covers ??= new CoverConfig();
         Covers.Normalize();
         return this;
+    }
+
+    /// <summary>
+    /// publicUrl の検証と正規化。空は「未設定」として true。http(s) の絶対 URL だけを受け付け、クエリ / フラグメントは落とし、
+    /// .html で終わらないものは末尾に / を補う (設定画面が comic-viewer.html を繋げて表示するため)
+    /// </summary>
+    public static bool TryNormalizePublicUrl(string? input, out string normalized)
+    {
+        normalized = "";
+        var s = (input ?? "").Trim();
+        if (s.Length == 0) return true;
+        if (!Uri.TryCreate(s, UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return false;
+        if (uri.Host.Length == 0) return false;
+        var left = uri.GetLeftPart(UriPartial.Path);
+        if (!left.EndsWith('/') && !left.EndsWith(".html", StringComparison.OrdinalIgnoreCase)) left += "/";
+        if (left.Length > 400) return false;      // QR (/__admin/qr.png) の上限 512 文字に収める
+        normalized = left;
+        return true;
     }
 
     private static List<string> NormalizeExts(IEnumerable<string>? exts)

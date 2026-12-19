@@ -793,6 +793,13 @@ EPUB はファイル名順が読み順と一致しないことが多いため、
 - 配布は `dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true` (`Directory.Build.props` が Release で圧縮 + `libSkiaSharp.pdb` (89MB) 等を除外。App 約 77MB / Host 約 65MB)。`.github/workflows/windows-build.yml` がタグ `win-v*` で Release に zip を付ける
 - **ターゲットは `net10.0` (LTS、2028-11 まで)**。.NET 8 が 2026-11-10 でサポート終了したため移行した。自己完結型で配布するのでランタイムの修正は exe を出し直さないと届かない。`Microsoft.Extensions.*` / `Microsoft.AspNetCore.TestHost` のパッケージ版はランタイムのメジャーに合わせる (10.0.x)
 - **`MainForm` 等 Form / Control の公開プロパティには `[DesignerSerializationVisibility(Hidden)]` を付ける**。.NET 9 以降の WinForms は付いていないと WFO1000 でビルドエラーにする
+- **データフォルダ = 設定ファイルのあるフォルダ** (`AppLog.DataDir`)。`app.log` / `WebView2\` (プロファイル) / `covercache\` をすべてここに置く。`Program.Main` が最初のログより前に `AppLog.UseConfigLocation(opts.ConfigPath)` を呼ぶ。以前は `app.log` と WebView2 だけ `%LocalAppData%\Comic-Viewer-F` 固定で、ポータブル運用 (exe の隣に `library.config.json`) でも LocalAppData にフォルダが出来ていた (ユーザー報告)。設定が `%ProgramData%` (サービス用) に解決されたときだけは一般ユーザーが書けないので LocalAppData のまま。2 つ目のインスタンスからのファイル受け渡し (`Program.OpenRequestPath`) は `--config` の有無でデータフォルダが食い違いうるので `%TEMP%` に置く
+- **`publicUrl` は表示専用** (リバースプロキシ用の外向き URL)。`LibraryConfig.TryNormalizePublicUrl()` が http(s) の絶対 URL だけを通し (クエリ / フラグメントは落とす、`.html` で終わらなければ末尾 `/` を補う)、`/__admin/status` の `publicUrl` → admin.html の「アクセス URL」に QR 付きで出る。待ち受け・`Urls()` には混ぜない
+- **admin.html の「アクセス URL」の案内文 (`#urlHint`) は実際の待ち受け (`status.bind`) と `publicUrl` で 3 通りに出し分ける**。「この PC だけ」で LAN の URL が無いのに「同じ Wi-Fi で LAN の URL を…」と出ていた (ユーザー報告)
+- **admin.html の設定フォームは未保存の編集を `cfgSnapshot` (読み込み直後の `collectConfig()` の JSON) との比較で検知する** (`isDirty()`)。設定タブへ戻るたびに `loadConfig()` で読み直すので、他のタブへ移る前と再起動の前に `confirm()` を出す。フォームに項目を足すときは `loadConfig()` / `collectConfig()` の両方に入れること (片方だけだと常に dirty になる)。設定タブの押し直しでは読み直さない
+- **「サーバーを再起動」ボタン (`.btn-restart`、状態タブと設定タブの 2 か所) は `app.canRestart` なら常時表示**。`restartRequired` のときだけ出していた頃は Basic 認証の変更後などに再起動する手段が無かった (ユーザー報告)。再起動後 `TrayApp.OnServerStarted` は `ServerController.Restarted` を見て設定画面に戻す
+- **`exitOnClose`** (既定 false): `MainForm.OnFormClosing` は UserClosing をキャンセルして `Hide()` した後、この設定が真なら `BeginInvoke` で `TrayApp.ExitAsync` を呼ぶ (FormClosing の中で `Close()` し直すと再入するため)。`Process.CloseMainWindow()` (素の WM_CLOSE) は `CloseReason.TaskManagerClosing` になりこの経路を通らないので、動作確認は `WM_SYSCOMMAND / SC_CLOSE` を送ること
+- **app.html の `show()` は `'admin/covers'` のような「画面/設定画面内のタブ」を受ける** (トレイメニューの「表紙を生成」)。admin の iframe が既にあれば `contentWindow.__showTab(sub)`、無ければ `#sub` を付けて読み込む。以前は `frames['admin/covers']` を作ろうとして `src` が `undefined` の iframe が出来ていた
 - 表紙の決め方・命名・スキップ条件は `tools/generate_coverimages.{php,py}` と揃える (3 実装目)。`CoverGeneratorTests` が規則を固定している
 
 ## docs/webapp/
